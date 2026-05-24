@@ -1935,16 +1935,35 @@ def main() -> None:
 
     elif cmd == "explain":
         if len(sys.argv) < 3:
-            print("Usage: graphify explain \"<node>\" [--graph path]", file=sys.stderr)
+            print("Usage: graphify explain \"<node>\" [--graph path] [--limit N | --full]", file=sys.stderr)
             sys.exit(1)
         from graphify.serve import _find_node
         from networkx.readwrite import json_graph
         label = sys.argv[2]
         graph_path = _default_graph_path()
+        # Connection-list cap. 20 keeps default output compact; --limit N
+        # raises (or lowers) it; --limit 0 / --full prints all connections so
+        # callers don't have to inspect graph.json directly to recover the
+        # truncated tail.
+        explain_limit = 20
         args = sys.argv[3:]
         for i, a in enumerate(args):
             if a == "--graph" and i + 1 < len(args):
                 graph_path = args[i + 1]
+            elif a == "--limit" and i + 1 < len(args):
+                try:
+                    explain_limit = int(args[i + 1])
+                except ValueError:
+                    print(f"error: --limit expects an integer, got: {args[i + 1]!r}", file=sys.stderr)
+                    sys.exit(2)
+            elif a.startswith("--limit="):
+                try:
+                    explain_limit = int(a.split("=", 1)[1])
+                except ValueError:
+                    print(f"error: --limit expects an integer, got: {a.split('=', 1)[1]!r}", file=sys.stderr)
+                    sys.exit(2)
+            elif a == "--full":
+                explain_limit = 0
         gp = Path(graph_path).resolve()
         if not gp.exists():
             print(f"error: graph file not found: {gp}", file=sys.stderr)
@@ -1980,13 +1999,15 @@ def main() -> None:
         if connections:
             print(f"\nConnections ({len(connections)}):")
             connections.sort(key=lambda c: G.degree(c[1]), reverse=True)
-            for direction, nb, edata in connections[:20]:
+            shown = connections if explain_limit <= 0 else connections[:explain_limit]
+            for direction, nb, edata in shown:
                 rel = edata.get("relation", "")
                 conf = edata.get("confidence", "")
                 arrow = "-->" if direction == "out" else "<--"
                 print(f"  {arrow} {G.nodes[nb].get('label', nb)} [{rel}] [{conf}]")
-            if len(connections) > 20:
-                print(f"  ... and {len(connections) - 20} more")
+            if explain_limit > 0 and len(connections) > explain_limit:
+                print(f"  ... and {len(connections) - explain_limit} more "
+                      f"(pass --limit N or --full to expand)")
 
     elif cmd == "diagnose":
         subcmd = sys.argv[2] if len(sys.argv) > 2 else ""
